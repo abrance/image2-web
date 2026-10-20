@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Paper, Box, Typography, Chip, IconButton, Button, CircularProgress,
-} from "@mui/material";
+import { Paper, Box, Typography, Chip, IconButton, Button, CircularProgress } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import type { GenerationTask } from "../context/types";
 
@@ -70,20 +68,37 @@ export default function TaskCard({ task, isActive, onView, onCancel, onRemove }:
               icon={task.status === "running" ? <CircularProgress size={12} /> : undefined}
               sx={{ height: 20, fontSize: 11 }}
             />
+            {task.model && (
+              <Chip
+                label={task.model}
+                size="small"
+                variant="outlined"
+                sx={{ height: 20, fontSize: 10, maxWidth: 130 }}
+              />
+            )}
             <Typography variant="caption" color="text.secondary">
               {sizeLabel} · {task.n}张
             </Typography>
             {task.status === "running" && (
-              <Typography variant="caption" color="info.main" sx={{ fontVariantNumeric: "tabular-nums" }}>
+              <Typography
+                variant="caption"
+                color="primary.main"
+                sx={{ fontVariantNumeric: "tabular-nums" }}
+              >
                 {formatElapsed(elapsed)}
               </Typography>
             )}
-            {task.status === "error" && task.error && (
-              <Typography variant="caption" color="error.main" noWrap sx={{ maxWidth: 160 }}>
-                {task.error}
-              </Typography>
-            )}
           </Box>
+          {/* 错误原文完整展示 —— 换模型后参数不兼容的报错必须看得全 */}
+          {task.status === "error" && task.error && (
+            <Typography
+              variant="caption"
+              color="error.main"
+              sx={{ display: "block", mt: 0.5, wordBreak: "break-word" }}
+            >
+              {task.error}
+            </Typography>
+          )}
         </Box>
         <Box sx={{ display: "flex", gap: 0.5, flexShrink: 0 }}>
           {task.status === "done" && (
@@ -92,11 +107,26 @@ export default function TaskCard({ task, isActive, onView, onCancel, onRemove }:
             </Button>
           )}
           {task.status === "running" && (
-            <Button size="small" color="error" variant="outlined" sx={{ minWidth: 0, px: 1, fontSize: 11 }} onClick={onCancel}>
+            <Button
+              size="small"
+              color="error"
+              variant="outlined"
+              sx={{ minWidth: 0, px: 1, fontSize: 11 }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCancel();
+              }}
+            >
               取消
             </Button>
           )}
-          <IconButton size="small" onClick={(e) => { e.stopPropagation(); onRemove(); }}>
+          <IconButton
+            size="small"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemove();
+            }}
+          >
             <CloseIcon fontSize="small" />
           </IconButton>
         </Box>

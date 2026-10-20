@@ -1,14 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Box, Typography, Accordion, AccordionSummary, AccordionDetails,
-  Chip, IconButton, Card, CardMedia,
+  Box,
+  Typography,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
+  Chip,
+  IconButton,
+  Card,
+  CardMedia,
 } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import { getAllHistory } from "../services/db";
 import type { HistoryRecord } from "../services/db";
 import { useAppDispatch } from "../context/AppContext";
-import { trackedObjectUrl } from "../services/utils";
 
 interface PromptGroup {
   prompt: string;
@@ -48,6 +54,43 @@ function formatTime(ts: number): string {
   const hh = String(d.getHours()).padStart(2, "0");
   const mi = String(d.getMinutes()).padStart(2, "0");
   return `${mm}-${dd} ${hh}:${mi}`;
+}
+
+function PromptGroupImages({ group }: { group: PromptGroup }) {
+  const dispatch = useAppDispatch();
+  // URL 随分组缓存并在卸载时回收，避免每次渲染都泄漏一批
+  const urls = useMemo(() => group.blobs.map((b) => URL.createObjectURL(b.blob)), [group]);
+  useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
+
+  return (
+    <Box
+      sx={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fill, minmax(88px, 1fr))",
+        gap: 1,
+      }}
+    >
+      {urls.map((url, idx) => (
+        <Card
+          key={idx}
+          sx={{
+            cursor: "pointer",
+            overflow: "hidden",
+            transition: "transform 0.15s",
+            "&:hover": { transform: "scale(1.03)" },
+          }}
+          onClick={() => dispatch({ type: "OPEN_LIGHTBOX", urls, index: idx })}
+        >
+          <CardMedia
+            component="img"
+            image={url}
+            alt=""
+            sx={{ aspectRatio: "1", objectFit: "cover", bgcolor: "background.default" }}
+          />
+        </Card>
+      ))}
+    </Box>
+  );
 }
 
 export default function PromptPage() {
@@ -98,10 +141,7 @@ export default function PromptPage() {
             overflow: "hidden",
           }}
         >
-          <AccordionSummary
-            expandIcon={<ExpandMoreIcon />}
-            sx={{ px: 2, minHeight: 56 }}
-          >
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 2, minHeight: 56 }}>
             <Box sx={{ flex: 1, minWidth: 0, mr: 1 }}>
               <Typography variant="body2" sx={{ fontWeight: 500 }} noWrap title={group.prompt}>
                 {group.prompt}
@@ -125,7 +165,10 @@ export default function PromptPage() {
             </Box>
             <IconButton
               size="small"
-              onClick={(e) => { e.stopPropagation(); copyPrompt(group.prompt); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                void copyPrompt(group.prompt);
+              }}
               title="复制提示词"
               sx={{ alignSelf: "center" }}
             >
@@ -134,39 +177,7 @@ export default function PromptPage() {
           </AccordionSummary>
 
           <AccordionDetails sx={{ px: 2, pb: 2 }}>
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))",
-                gap: 1,
-              }}
-            >
-              {group.blobs.map((item, idx) => {
-                const url = trackedObjectUrl(item.blob);
-                return (
-                  <Card
-                    key={idx}
-                    sx={{
-                      cursor: "pointer",
-                      overflow: "hidden",
-                      transition: "transform 0.15s",
-                      "&:hover": { transform: "scale(1.03)" },
-                    }}
-                    onClick={() => {
-                      const allUrls = group.blobs.map((b) => trackedObjectUrl(b.blob));
-                      dispatch({ type: "OPEN_LIGHTBOX", urls: allUrls, index: idx });
-                    }}
-                  >
-                    <CardMedia
-                      component="img"
-                      image={url}
-                      alt=""
-                      sx={{ aspectRatio: "1", objectFit: "cover", bgcolor: "background.default" }}
-                    />
-                  </Card>
-                );
-              })}
-            </Box>
+            <PromptGroupImages group={group} />
 
             {group.records.length > 1 && (
               <Box sx={{ mt: 1.5 }}>
@@ -177,10 +188,12 @@ export default function PromptPage() {
                   {group.records.map((r, i) => (
                     <Chip
                       key={i}
-                      label={`${r.size || "auto"} · ${r.quality || "auto"} · ${formatTime(r.time)}`}
+                      label={[r.model, r.size || "auto", formatTime(r.time)]
+                        .filter(Boolean)
+                        .join(" · ")}
                       size="small"
                       variant="outlined"
-                      sx={{ height: 20, fontSize: 10 }}
+                      sx={{ height: 20, fontSize: 10, maxWidth: "100%" }}
                     />
                   ))}
                 </Box>

@@ -1,8 +1,12 @@
 const objectUrlPool = new Set<string>();
 
 let _dragBlob: Blob | null = null;
-export function setDragBlob(blob: Blob | null) { _dragBlob = blob; }
-export function getDragBlob(): Blob | null { return _dragBlob; }
+export function setDragBlob(blob: Blob | null) {
+  _dragBlob = blob;
+}
+export function getDragBlob(): Blob | null {
+  return _dragBlob;
+}
 
 export function trackedObjectUrl(blob: Blob): string {
   const url = URL.createObjectURL(blob);
@@ -59,9 +63,7 @@ export async function blobToFile(blob: Blob, filename: string): Promise<File> {
   return new File([blob], filename, { type });
 }
 
-export async function getImageDimensions(
-  blob: Blob,
-): Promise<{ width: number; height: number }> {
+export async function getImageDimensions(blob: Blob): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();
@@ -90,15 +92,15 @@ export async function normalizeImageBlob(
       canvas.width = img.naturalWidth;
       canvas.height = img.naturalHeight;
       const ctx = canvas.getContext("2d");
-      if (!ctx) { reject(new Error("Canvas context 获取失败")); return; }
+      if (!ctx) {
+        reject(new Error("Canvas context 获取失败"));
+        return;
+      }
       ctx.drawImage(img, 0, 0);
-      canvas.toBlob(
-        (normalized) => {
-          if (normalized) resolve(normalized);
-          else reject(new Error("Canvas 转 Blob 失败"));
-        },
-        `image/${format}`,
-      );
+      canvas.toBlob((normalized) => {
+        if (normalized) resolve(normalized);
+        else reject(new Error("Canvas 转 Blob 失败"));
+      }, `image/${format}`);
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);

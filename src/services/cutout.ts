@@ -6,26 +6,35 @@ import type { CutoutConfig } from "./config";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let rmbgModulePromise: Promise<any> | null = null;
 
+type StateListener = (msg: string, isError: boolean) => void;
+
 interface RmbgState {
   loadedKey: string;
   loadingPromise: Promise<CutoutConfig> | null;
-  onStateChange: ((msg: string, isError: boolean) => void) | null;
+  listeners: Set<StateListener>;
 }
 
 const rmbgState: RmbgState = {
   loadedKey: "",
   loadingPromise: null,
-  onStateChange: null,
+  listeners: new Set(),
 };
 
 function setState(msg: string, isError = false): void {
-  if (rmbgState.onStateChange) {
-    rmbgState.onStateChange(msg, isError);
+  for (const listener of rmbgState.listeners) {
+    listener(msg, isError);
   }
 }
 
-export function onCutoutStateChange(cb: (msg: string, isError: boolean) => void): void {
-  rmbgState.onStateChange = cb;
+/**
+ * 订阅抠图模型状态。返回取消订阅函数。
+ * 用 Set 而非单一槽位，多个组件同时挂载时不会互相覆盖。
+ */
+export function onCutoutStateChange(cb: StateListener): () => void {
+  rmbgState.listeners.add(cb);
+  return () => {
+    rmbgState.listeners.delete(cb);
+  };
 }
 
 export async function getRmbgModule() {
@@ -35,10 +44,7 @@ export async function getRmbgModule() {
   return rmbgModulePromise;
 }
 
-export async function ensureCutoutModel(
-  device: string,
-  model: string,
-): Promise<CutoutConfig> {
+export async function ensureCutoutModel(device: string, model: string): Promise<CutoutConfig> {
   const { preload } = await getRmbgModule();
   const config = getCutoutConfig(device, model);
   const configKey = makeConfigKey(config);

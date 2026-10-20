@@ -4,6 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { ThemeProvider, CssBaseline } from "@mui/material";
 import { darkTheme, lightTheme } from "./theme/theme";
 import { AppProvider } from "./context/AppContext";
+import { GenerateFormProvider } from "./hooks/useGenerateForm";
 import { openDB } from "./services/db";
 import { LS_THEME_KEY } from "./services/config";
 import AppLayout from "./components/AppLayout";
@@ -12,6 +13,7 @@ import GalleryPage from "./components/GalleryPage";
 import PromptPage from "./components/PromptPage";
 import Lightbox from "./components/Lightbox";
 
+// openDB 永不 reject：失败时返回 null 降级为无持久化，不让应用白屏
 await openDB();
 
 function Root() {
@@ -32,16 +34,18 @@ function Root() {
       <CssBaseline />
       <AppProvider themeMode={mode} setThemeMode={setMode}>
         <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<AppLayout />}>
-              <Route index element={<Navigate to="/generate" replace />} />
-              <Route path="generate" element={<GeneratePage />} />
-              <Route path="gallery" element={<GalleryPage />} />
-              <Route path="prompts" element={<PromptPage />} />
-            </Route>
-          </Routes>
+          <GenerateFormProvider>
+            <Routes>
+              <Route path="/" element={<AppLayout />}>
+                <Route index element={<Navigate to="/generate" replace />} />
+                <Route path="generate" element={<GeneratePage />} />
+                <Route path="gallery" element={<GalleryPage />} />
+                <Route path="prompts" element={<PromptPage />} />
+              </Route>
+            </Routes>
+            <Lightbox />
+          </GenerateFormProvider>
         </BrowserRouter>
-        <Lightbox />
       </AppProvider>
     </ThemeProvider>
   );

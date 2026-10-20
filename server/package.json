@@ -1,0 +1,17 @@
+{
+  "name": "test-vp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "图像代理微后端：转发跨域图片请求，规避浏览器 CORS 限制",
+  "scripts": {
+    "start": "node index.mjs",
+    "dev": "node --watch index.mjs"
+  },
+  "dependencies": {
+    "fastify": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

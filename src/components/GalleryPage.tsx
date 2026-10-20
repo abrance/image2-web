@@ -1,63 +1,98 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Box, Typography, ImageList, ImageListItem, useMediaQuery, useTheme } from "@mui/material";
+import { Box, Typography, Button, useMediaQuery, useTheme } from "@mui/material";
 import { getAllHistory } from "../services/db";
 import type { HistoryRecord } from "../services/db";
+import { useAppState } from "../context/AppContext";
 import GalleryCard from "./GalleryCard";
 
 export default function GalleryPage() {
   const [records, setRecords] = useState<HistoryRecord[]>([]);
   const navigate = useNavigate();
   const theme = useTheme();
+  const state = useAppState();
   const isSmall = useMediaQuery(theme.breakpoints.down("sm"));
   const isMedium = useMediaQuery(theme.breakpoints.down("md"));
 
-  async function load() {
+  const load = useCallback(async () => {
     try {
-      const data = await getAllHistory();
-      setRecords(data);
+      setRecords(await getAllHistory());
     } catch {
-      // silently fail
+      setRecords([]);
     }
-  }
+  }, []);
 
-  useEffect(() => { load(); }, []);
+  // 任务数与完成状态变化后重新读取，避免生成完切过来看到陈旧数据
+  const doneSignature = state.tasks.filter((t) => t.status === "done").length;
+  useEffect(() => {
+    void load();
+  }, [load, doneSignature]);
 
-  const cols = isSmall ? 1 : isMedium ? 2 : 3;
+  const cols = isSmall ? 2 : isMedium ? 3 : 4;
+  const total = records.reduce((sum, r) => sum + (r.blobs?.length || 0), 0);
 
   if (!records.length) {
     return (
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1 }}>
-        <Typography color="text.secondary">图库为空，生成图片后将自动出现在这里</Typography>
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flex: 1,
+          flexDirection: "column",
+          gap: 2,
+          p: 3,
+        }}
+      >
+        <Typography color="text.secondary" sx={{ textAlign: "center" }}>
+          图库为空，生成图片后将自动出现在这里
+        </Typography>
+        <Button variant="outlined" size="small" onClick={() => navigate("/generate")}>
+          去生成
+        </Button>
       </Box>
     );
   }
 
   return (
     <Box sx={{ p: 2, flex: 1, overflow: "auto" }}>
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 2 }}>
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          mb: 2,
+          gap: 1,
+        }}
+      >
         <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-          图库 · {records.reduce((sum, r) => sum + (r.blobs?.length || 0), 0)} 张
+          图库 · {total} 张
         </Typography>
-        <Typography
-          variant="body2"
-          color="primary"
-          sx={{ cursor: "pointer", textDecoration: "underline" }}
+        <Button
+          size="small"
+          variant="outlined"
           onClick={() => navigate("/generate")}
+          sx={{ flexShrink: 0 }}
         >
           去生成
-        </Typography>
+        </Button>
       </Box>
-      <ImageList cols={cols} gap={16}>
-        {records.map((record) => {
+
+      <Box sx={{ display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 2 }}>
+        {records.flatMap((record) => {
           const blobs = record.blobs || [];
           return blobs.map((blob, idx) => (
-            <ImageListItem key={`${record.id}-${idx}`}>
-              <GalleryCard record={record} blob={blob} blobIndex={idx} totalBlobs={blobs.length} onRefresh={load} />
-            </ImageListItem>
+            <GalleryCard
+              key={`${record.id}-${idx}`}
+              record={record}
+              blob={blob}
+              blobIndex={idx}
+              totalBlobs={blobs.length}
+              onRefresh={load}
+            />
           ));
         })}
-      </ImageList>
+      </Box>
     </Box>
   );
 }
