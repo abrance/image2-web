@@ -21,15 +21,18 @@ export interface ApiProfile {
   apiKey: string;
   generationsPath: string;
   editsPath: string;
-  /** 该配置的默认模型，可选以兼容旧版本 localStorage 数据 */
+  /** 默认模型，写入后刷新仍生效 */
   defaultModel?: string;
-  /** 模型列表接口路径，可选，缺省时用 DEFAULT_MODELS_PATH */
-  modelsPath?: string;
 }
 
 export const DEFAULT_GENERATIONS_PATH = "/v1/images/generations";
 export const DEFAULT_EDITS_PATH = "/v1/images/edits";
-export const DEFAULT_MODELS_PATH = "/v1/models";
+
+/** 上游该分组只有这两个图像模型，写死即可；下拉选一个，失败就把上游错误原样抛出 */
+export const IMAGE_MODELS = ["gpt-image-2.6-flare", "gpt-image-2.5-flare"];
+export const DEFAULT_MODEL = IMAGE_MODELS[0];
+/** 真 key 由服务端注入，前端这个值只是让「配置齐全」的判断成立 */
+export const LOCAL_API_KEY = "local";
 
 export interface AppConfig {
   apiUrl?: string;
@@ -37,7 +40,6 @@ export interface AppConfig {
   generationsPath: string;
   editsPath: string;
   defaultModel?: string;
-  modelsPath: string;
 }
 
 export interface CutoutConfig {
@@ -75,7 +77,20 @@ export function loadProfiles(): ApiProfile[] {
     setActiveProfileId(migrated.id);
     return [migrated];
   }
-  return [];
+  // 首次使用直接给一份可用配置：地址取同源，key 由服务端注入，
+  // 缺这两个字段 AppContext 会跳过后续逻辑，所以不能留空
+  const created: ApiProfile = {
+    id: generateId(),
+    name: "默认",
+    apiUrl: window.location.origin,
+    apiKey: LOCAL_API_KEY,
+    generationsPath: DEFAULT_GENERATIONS_PATH,
+    editsPath: DEFAULT_EDITS_PATH,
+    defaultModel: DEFAULT_MODEL,
+  };
+  saveProfiles([created]);
+  setActiveProfileId(created.id);
+  return [created];
 }
 
 export function saveProfiles(profiles: ApiProfile[]): void {
@@ -105,7 +120,6 @@ export function addProfile(name: string, apiUrl: string, apiKey: string): ApiPro
     apiKey,
     generationsPath: DEFAULT_GENERATIONS_PATH,
     editsPath: DEFAULT_EDITS_PATH,
-    modelsPath: DEFAULT_MODELS_PATH,
   };
   profiles.push(profile);
   saveProfiles(profiles);
@@ -138,13 +152,11 @@ function loadLegacyConfig(): AppConfig {
       apiKey: raw.apiKey,
       generationsPath: DEFAULT_GENERATIONS_PATH,
       editsPath: DEFAULT_EDITS_PATH,
-      modelsPath: DEFAULT_MODELS_PATH,
     };
   } catch {
     return {
       generationsPath: DEFAULT_GENERATIONS_PATH,
       editsPath: DEFAULT_EDITS_PATH,
-      modelsPath: DEFAULT_MODELS_PATH,
     };
   }
 }
@@ -158,7 +170,6 @@ export function loadConfig(): AppConfig {
       generationsPath: profile.generationsPath || DEFAULT_GENERATIONS_PATH,
       editsPath: profile.editsPath || DEFAULT_EDITS_PATH,
       defaultModel: profile.defaultModel,
-      modelsPath: profile.modelsPath || DEFAULT_MODELS_PATH,
     };
   return loadLegacyConfig();
 }
@@ -174,7 +185,6 @@ export interface ImportedConfig {
   generationsPath?: string;
   editsPath?: string;
   defaultModel?: string;
-  modelsPath?: string;
 }
 
 /**
@@ -186,7 +196,7 @@ export interface ImportedConfig {
  *   apiKey  → key / token
  *   router  → route / path
  *   model   → defaultModel
- *   独立路径覆盖：genPath / generations、editPath / edits、modelsPath / models
+ *   独立路径覆盖：genPath / generations、editPath / edits
  *
  * 同时支持完整 URL（https://host/path?apiUrl=...）和纯查询串（?apiUrl=... 或 apiUrl=...）
  */
@@ -225,7 +235,6 @@ export function parseConfigUrl(input: string): ImportedConfig | null {
   const router = get("router", "route", "path");
   const genPath = get("genpath", "generationspath", "generations");
   const editPath = get("editpath", "editspath", "edits");
-  const modelsPath = get("modelspath", "models");
   const model = get("model", "defaultmodel");
   const name = get("name", "label");
 
@@ -243,7 +252,6 @@ export function parseConfigUrl(input: string): ImportedConfig | null {
   }
   if (genPath) result.generationsPath = normalizePath(genPath);
   if (editPath) result.editsPath = normalizePath(editPath);
-  if (modelsPath) result.modelsPath = normalizePath(modelsPath);
 
   return Object.keys(result).length ? result : null;
 }

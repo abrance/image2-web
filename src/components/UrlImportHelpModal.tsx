@@ -21,8 +21,6 @@ interface ParamRow {
 }
 
 const PARAMS: ParamRow[] = [
-  { key: "apiUrl", alias: "baseurl / url / base", desc: "API 基础地址，自动去除末尾斜杠" },
-  { key: "apiKey", alias: "key / token", desc: "API 密钥（sk-xxxxxx）" },
   { key: "model", alias: "defaultModel", desc: "默认模型，导入后自动选中" },
   {
     key: "router",
@@ -31,14 +29,13 @@ const PARAMS: ParamRow[] = [
   },
   { key: "genPath", alias: "generations", desc: "单独覆盖文生图路径" },
   { key: "editPath", alias: "edits", desc: "单独覆盖图生图路径" },
-  { key: "modelsPath", alias: "models", desc: "模型列表路径，默认 /v1/models" },
   { key: "name", alias: "label", desc: "配置名称（不填则保留当前名称）" },
 ];
 
 const EXAMPLES = [
-  "https://i2.maplex.top/generate?apiUrl=https://api.example.com&apiKey=sk-xxx&model=gpt-image-2",
-  "?apiUrl=https://api.example.com&apiKey=sk-xxx&router=/v1/images/generations",
-  "?baseurl=https://api.example.com&apikey=sk-xxx&model=dall-e-3",
+  "?model=gpt-image-2.6-flare",
+  "?router=/v1/images/generations&model=gpt-image-2.5-flare",
+  "?name=默认&model=gpt-image-2.6-flare",
 ];
 
 export default function UrlImportHelpModal({ open, onClose }: UrlImportHelpModalProps) {

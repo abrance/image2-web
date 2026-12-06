@@ -27,7 +27,7 @@ import {
   parseConfigUrl,
   DEFAULT_GENERATIONS_PATH,
   DEFAULT_EDITS_PATH,
-  DEFAULT_MODELS_PATH,
+  LOCAL_API_KEY,
 } from "../services/config";
 import type { ApiProfile } from "../services/config";
 
@@ -39,21 +39,19 @@ export default function ConfigModal() {
   const [profiles, setProfiles] = useState<ApiProfile[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [name, setName] = useState("");
-  const [apiUrl, setApiUrl] = useState("");
-  const [apiKey, setApiKey] = useState("");
+  const [apiUrl, setApiUrl] = useState(window.location.origin);
+  const [apiKey, setApiKey] = useState(LOCAL_API_KEY);
   const [generationsPath, setGenerationsPath] = useState(DEFAULT_GENERATIONS_PATH);
   const [editsPath, setEditsPath] = useState(DEFAULT_EDITS_PATH);
-  const [modelsPath, setModelsPath] = useState(DEFAULT_MODELS_PATH);
   const [defaultModel, setDefaultModel] = useState("");
   const [importUrl, setImportUrl] = useState("");
 
   function fillForm(p: ApiProfile) {
     setName(p.name);
-    setApiUrl(p.apiUrl);
-    setApiKey(p.apiKey);
+    setApiUrl(p.apiUrl || window.location.origin);
+    setApiKey(p.apiKey || LOCAL_API_KEY);
     setGenerationsPath(p.generationsPath || DEFAULT_GENERATIONS_PATH);
     setEditsPath(p.editsPath || DEFAULT_EDITS_PATH);
-    setModelsPath(p.modelsPath || DEFAULT_MODELS_PATH);
     setDefaultModel(p.defaultModel || "");
   }
 
@@ -128,10 +126,7 @@ export default function ConfigModal() {
       setEditsPath(parsed.editsPath);
       fields.push("图生图路径");
     }
-    if (parsed.modelsPath !== undefined) {
-      setModelsPath(parsed.modelsPath);
-      fields.push("模型列表路径");
-    }
+    // 模型列表已写死在 config.ts，导入 URL 里的 modelsPath 不再使用
     setImportUrl("");
     dispatch({ type: "SHOW_TOAST", message: `已导入：${fields.join("、")}` });
   }
@@ -146,7 +141,6 @@ export default function ConfigModal() {
       apiKey: trimmedKey,
       generationsPath: generationsPath.trim() || DEFAULT_GENERATIONS_PATH,
       editsPath: editsPath.trim() || DEFAULT_EDITS_PATH,
-      modelsPath: modelsPath.trim() || DEFAULT_MODELS_PATH,
       defaultModel: defaultModel.trim(),
     };
     if (!trimmedUrl || !trimmedKey) {
@@ -230,25 +224,9 @@ export default function ConfigModal() {
           fullWidth
           sx={{ mb: 1.5 }}
         />
-        <TextField
-          label="API 地址"
-          value={apiUrl}
-          onChange={(e) => setApiUrl(e.target.value)}
-          size="small"
-          fullWidth
-          sx={{ mb: 1.5 }}
-          placeholder="https://www.packyapi.com"
-        />
-        <TextField
-          label="API 密钥"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          size="small"
-          fullWidth
-          type="password"
-          placeholder="sk-xxxxxx"
-          sx={{ mb: 1.5 }}
-        />
+        <Typography variant="caption" color="text.secondary" sx={{ mb: 1.5, display: "block" }}>
+          接口地址与密钥由服务端统一配置，这里只需选择模型与接口路径。
+        </Typography>
         <TextField
           label="默认模型（可选）"
           value={defaultModel}
@@ -282,14 +260,6 @@ export default function ConfigModal() {
           fullWidth
           sx={{ mb: 1.5 }}
           placeholder={DEFAULT_EDITS_PATH}
-        />
-        <TextField
-          label="模型列表路径"
-          value={modelsPath}
-          onChange={(e) => setModelsPath(e.target.value)}
-          size="small"
-          fullWidth
-          placeholder={DEFAULT_MODELS_PATH}
         />
         <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: "block" }}>
           配置保存在浏览器本地

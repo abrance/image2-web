@@ -133,7 +133,8 @@ async function singleRequest(
 ): Promise<Blob> {
   const hasRefs = params.referenceFiles.length > 0;
   const endpoint = hasRefs ? cfg.editsPath : cfg.generationsPath;
-  const url = cfg.apiUrl + endpoint;
+  // 只走同源：服务端 /v1 代理负责注入真 key，前端手里的地址与 key 都无意义
+  const url = endpoint;
 
   const validFiles = hasRefs
     ? params.referenceFiles.filter((file) => file.size > 0 && file.type.startsWith("image/"))
@@ -171,6 +172,10 @@ async function singleRequest(
   }
 
   if (!res.ok) {
+    if (res.status === 401) {
+      window.location.href = "/login";
+      throw new Error("未登录，正在跳转登录页");
+    }
     throw new Error(parsed.errMsg || `HTTP ${res.status}`);
   }
 
@@ -191,9 +196,6 @@ export async function generateImage(
   signal?: AbortSignal,
 ): Promise<GenerateOutcome> {
   const cfg = loadConfig();
-  if (!cfg.apiUrl || !cfg.apiKey) {
-    throw new Error("请先配置 API 地址和密钥");
-  }
   if (!params.model.trim()) {
     throw new Error("请先选择生成模型");
   }

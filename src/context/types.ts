@@ -1,5 +1,4 @@
 import type { ApiProfile } from "../services/config";
-import type { ModelItem } from "../services/models";
 import type { JobRecord } from "../services/db";
 
 // ===== Panel Mode =====
@@ -60,9 +59,8 @@ export interface AppState {
   referenceFiles: File[];
   selectedSize: string;
   selectedModel: string;
-  models: ModelItem[];
-  modelsLoading: boolean;
-  modelsError: string | null;
+  /** 写死的可选模型 id 列表 */
+  models: readonly string[];
   cutoutSourceFile: File | null;
   cutoutDevice: string;
   cutoutModel: string;
@@ -92,9 +90,6 @@ export type AppAction =
   | { type: "REMOVE_REFERENCE_FILE"; index: number }
   | { type: "SET_SELECTED_SIZE"; size: string }
   | { type: "SET_SELECTED_MODEL"; model: string }
-  | { type: "SET_MODELS"; items: ModelItem[] }
-  | { type: "SET_MODELS_LOADING"; loading: boolean }
-  | { type: "SET_MODELS_ERROR"; error: string | null }
   | { type: "SET_CUTOUT_SOURCE"; file: File | null }
   | { type: "SET_CUTOUT_DEVICE"; device: string }
   | { type: "SET_CUTOUT_MODEL"; model: string }

@@ -1,7 +1,12 @@
-import { createContext, useContext, useReducer, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useReducer, useEffect, type ReactNode } from "react";
 import type { AppState, AppAction, GenerationTask } from "./types";
-import { getActiveProfile, LS_PROMPT_HISTORY_KEY } from "../services/config";
-import { fetchModels, loadModelsCache, saveModelsCache } from "../services/models";
+import {
+  getActiveProfile,
+  updateProfile,
+  DEFAULT_MODEL,
+  IMAGE_MODELS,
+  LS_PROMPT_HISTORY_KEY,
+} from "../services/config";
 import { getAllJobs, markRunningAsInterrupted } from "../services/db";
 
 function loadPromptHistory() {
@@ -22,10 +27,8 @@ function createInitialState(): AppState {
     currentResult: null,
     referenceFiles: [],
     selectedSize: "auto",
-    selectedModel: profile?.defaultModel || "",
-    models: profile ? loadModelsCache(profile.id) || [] : [],
-    modelsLoading: false,
-    modelsError: null,
+    selectedModel: profile?.defaultModel || DEFAULT_MODEL,
+    models: IMAGE_MODELS,
     cutoutSourceFile: null,
     cutoutDevice: "gpu",
     cutoutModel: "medium",
@@ -65,12 +68,6 @@ function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, selectedSize: action.size };
     case "SET_SELECTED_MODEL":
       return { ...state, selectedModel: action.model };
-    case "SET_MODELS":
-      return { ...state, models: action.items, modelsError: null };
-    case "SET_MODELS_LOADING":
-      return { ...state, modelsLoading: action.loading };
-    case "SET_MODELS_ERROR":
-      return { ...state, modelsError: action.error };
     case "SET_CUTOUT_SOURCE":
       return { ...state, cutoutSourceFile: action.file };
     case "SET_CUTOUT_DEVICE":
@@ -142,9 +139,8 @@ function appReducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         activeProfile: action.profile,
-        selectedModel: action.profile?.defaultModel || "",
-        models: action.profile ? loadModelsCache(action.profile.id) || [] : [],
-        modelsError: null,
+        selectedModel: action.profile?.defaultModel || DEFAULT_MODEL,
+        models: IMAGE_MODELS,
       };
     default:
       return state;
@@ -156,7 +152,6 @@ interface AppContextValue {
   dispatch: React.Dispatch<AppAction>;
   themeMode: "light" | "dark";
   setThemeMode: (mode: "light" | "dark") => void;
-  refreshModels: () => void;
   refreshJobs: () => void;
 }
 
@@ -173,8 +168,6 @@ export function AppProvider({
 }) {
   const [state, dispatch] = useReducer(appReducer, undefined, createInitialState);
   const profile = state.activeProfile;
-  const profileKey = profile ? `${profile.id}:${profile.apiUrl}:${profile.apiKey}` : "";
-  const abortRef = useRef<AbortController | null>(null);
 
   // 提示词历史持久化 —— reducer 保持纯函数，副作用放在这里
   useEffect(() => {
@@ -208,75 +201,20 @@ export function AppProvider({
     };
   }, []);
 
-  // 模型列表预加载：配置齐全才请求，先用缓存渲染再后台刷新
+  // 选中的模型写回 profile，刷新后不再回到默认值。
+  // 只依赖 selectedModel：profile 引用变化不该触发写盘。
   useEffect(() => {
-    if (!profile?.apiUrl || !profile?.apiKey) return;
-
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    dispatch({ type: "SET_MODELS_LOADING", loading: true });
-    fetchModels(controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return;
-        saveModelsCache(profile.id, items);
-        dispatch({ type: "SET_MODELS", items });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        const message = (err as Error).message || "模型列表获取失败";
-        // 静默失败：此刻用户未必在关心模型，由选择器自行提示可手动输入
-        dispatch({ type: "SET_MODELS_ERROR", error: message });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          dispatch({ type: "SET_MODELS_LOADING", loading: false });
-        }
-      });
-
-    return () => controller.abort();
-    // profileKey 把 id/地址/密钥压成一个值，任一变化都重新拉取
-  }, [profileKey, profile?.apiUrl, profile?.apiKey, profile?.id]);
-
-  function refreshModels() {
-    if (!profile?.apiUrl || !profile?.apiKey) {
-      dispatch({ type: "SHOW_TOAST", message: "请先配置 API 地址和密钥" });
-      return;
-    }
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    dispatch({ type: "SET_MODELS_LOADING", loading: true });
-    fetchModels(controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return;
-        saveModelsCache(profile.id, items);
-        dispatch({ type: "SET_MODELS", items });
-        dispatch({ type: "SHOW_TOAST", message: `已获取 ${items.length} 个模型` });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        const message = (err as Error).message || "模型列表获取失败";
-        dispatch({ type: "SET_MODELS_ERROR", error: message });
-        dispatch({ type: "SHOW_TOAST", message: `获取失败：${message}` });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          dispatch({ type: "SET_MODELS_LOADING", loading: false });
-        }
-      });
-  }
+    if (!profile?.id || !state.selectedModel) return;
+    if (state.selectedModel === profile.defaultModel) return;
+    updateProfile(profile.id, { defaultModel: state.selectedModel });
+  }, [state.selectedModel, profile?.id, profile?.defaultModel]);
 
   function refreshJobs() {
     void getAllJobs().then((jobs) => dispatch({ type: "SET_JOBS", jobs }));
   }
 
   return (
-    <AppContext.Provider
-      value={{ state, dispatch, themeMode, setThemeMode, refreshModels, refreshJobs }}
-    >
+    <AppContext.Provider value={{ state, dispatch, themeMode, setThemeMode, refreshJobs }}>
       {children}
     </AppContext.Provider>
   );
@@ -298,12 +236,6 @@ export function useThemeMode() {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error("useThemeMode must be used within AppProvider");
   return { mode: ctx.themeMode, setMode: ctx.setThemeMode };
-}
-
-export function useRefreshModels(): () => void {
-  const ctx = useContext(AppContext);
-  if (!ctx) throw new Error("useRefreshModels must be used within AppProvider");
-  return ctx.refreshModels;
 }
 
 export function useRefreshJobs(): () => void {
