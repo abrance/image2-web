@@ -1,7 +1,7 @@
 # 部署到 cloud3（k3s，GitOps 走 cops）
 
 生产形态：**单容器 Node**。同一个进程做三件事——发 `dist` 静态、把 `/v1/*` 反代到 f-api
-并注入真 key、把 `/api/*` 里的图片中转跑起来。准入是口令登录（`/login` → 签名 cookie）。
+并注入真 key、把 `/api/*` 里的图片中转跑起来。准入是 admin 用户登录（`/login` → JWT cookie）。
 
 ```
 浏览器 → Traefik(imagekit.xiaoyxq.top, ACME) → Service image2-web:8080 → Node
@@ -41,7 +41,7 @@ cops/apps/image2-web/k8s.yaml
    | 名称                | 值                                                      |
    | ------------------- | ------------------------------------------------------- |
    | `FAPI_IMAGE_APIKEY` | f-api 的真 key（`~/.llm.env` 里的 `FAPI_IMAGE_APIKEY`） |
-   | `IMAGE2WEB_PASSKEY` | 登录口令，生成：`openssl rand -hex 16`                  |
+   | `IMAGE2WEB_PASSKEY` | admin 登录密码，生成：`openssl rand -hex 16`            |
 
 2. **`.github/workflows/deploy.yml`** 的「下发运行期密钥」步骤 `env:` 段追加两行
    （键名必须等于 `app.conf` 里 `SECRET_ENV` 的名字）：
@@ -72,7 +72,7 @@ curl -sI https://imagekit.xiaoyxq.top/ | head -1                      # 200
 # 未登录必须被拦
 curl -s -o /dev/null -w '%{http_code}\n' https://imagekit.xiaoyxq.top/v1/models   # 401
 # 登录后能拿到模型列表
-curl -s -c /tmp/c.txt -o /dev/null -X POST -d 'passkey=<口令>' https://imagekit.xiaoyxq.top/login
+curl -s -c /tmp/c.txt -o /dev/null -X POST -d 'username=admin&password=<密码>' https://imagekit.xiaoyxq.top/login
 curl -s -b /tmp/c.txt https://imagekit.xiaoyxq.top/v1/models          # 两个 flare 模型
 # 探活端点免登录
 curl -s https://imagekit.xiaoyxq.top/api/health                       # {"ok":true,...}

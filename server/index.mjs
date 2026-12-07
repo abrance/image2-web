@@ -1,14 +1,14 @@
 // image2-web 后端
 //
 // 三个职责：
-//   1. 口令登录（/login → 签名 cookie），保护 /v1 与 /api/*
+//   1. admin 用户登录（/login → JWT cookie），保护 /v1 与 /api/*
 //   2. /v1/* 反向代理到 f-api，把用户端无意义的 Authorization 换成服务端真 key
 //   3. /api/proxy-image 把跨域图片 URL 转成同源响应（COS/S3 不返回 ACAO 头）
 // 另外直接托管 dist 静态产物（含 SPA 回落），目录不存在时跳过（本地 dev 用 vite）。
 //
 // 环境变量：
 //   FAPI_IMAGE_APIKEY   必填，上游真 key（只在服务端）
-//   PASSKEY             生产必填，登录口令；cookie 的 HMAC 密钥也由它派生
+//   PASSKEY             生产必填，admin 用户的默认登录密码；JWT 的 HS256 密钥也由它派生
 //   FAPI_BASEURL        上游地址，默认 https://api.f-api.site
 //   PORT / HOST         默认 3001 / 127.0.0.1
 //   SESSION_DAYS        cookie 有效期，默认 7
@@ -65,8 +65,29 @@ function safeEqual(a, b) {
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
-function sign(exp) {
-  return createHmac("sha256", PASSKEY).update(`session:${exp}`).digest("hex");
+// 标准 HS256 JWT：header.payload.signature，exp 过期后失效。
+// 不引第三方库——只用 node:crypto，签名/校验各几行。
+function signJwt(payload) {
+  const enc = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+  const data = `${enc({ alg: "HS256", typ: "JWT" })}.${enc(payload)}`;
+  const sig = createHmac("sha256", PASSKEY).update(data).digest("base64url");
+  return `${data}.${sig}`;
+}
+
+function verifyJwt(token) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3) return null;
+  const [head, body, sig] = parts;
+  const expected = createHmac("sha256", PASSKEY).update(`${head}.${body}`).digest("base64url");
+  if (!safeEqual(sig, expected)) return null;
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (typeof payload?.exp !== "number" || payload.exp * 1000 < Date.now()) return null;
+  return payload;
 }
 
 function readCookie(header, name) {
@@ -79,24 +100,20 @@ function readCookie(header, name) {
 }
 
 function hasValidSession(req) {
-  const raw = readCookie(req.headers.cookie, COOKIE_NAME);
-  const dot = raw.lastIndexOf(".");
-  if (dot <= 0) return false;
-  const exp = raw.slice(0, dot);
-  const mac = raw.slice(dot + 1);
-  if (!/^\d+$/.test(exp) || Number(exp) < Date.now()) return false;
-  return safeEqual(mac, sign(exp));
+  return verifyJwt(readCookie(req.headers.cookie, COOKIE_NAME)) !== null;
 }
 
 function setSessionCookie(req, reply) {
-  const exp = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
+  const now = Math.floor(Date.now() / 1000);
+  const exp = now + SESSION_DAYS * 24 * 3600;
+  const token = signJwt({ sub: "admin", iat: now, exp });
   const proto = String(req.headers["x-forwarded-proto"] || req.protocol)
     .split(",")[0]
     .trim();
   const secure = proto === "https" ? "; Secure" : "";
   reply.header(
     "Set-Cookie",
-    `${COOKIE_NAME}=${exp}.${sign(exp)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${
+    `${COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${
       SESSION_DAYS * 24 * 3600
     }${secure}`,
   );
@@ -122,9 +139,10 @@ function loginPage(error) {
 </style></head><body>
 <form method="post" action="/login">
   <h1>GPT-Image 生图工具</h1>
-  ${error ? `<p class="err">口令不正确</p>` : `<p class="hint">输入访问口令以继续</p>`}
-  <input type="password" name="passkey" placeholder="口令" autocomplete="current-password" autofocus required>
-  <button type="submit">进入</button>
+  ${error ? `<p class="err">用户名或密码不正确</p>` : `<p class="hint">使用管理员账号登录</p>`}
+  <input type="text" name="username" placeholder="用户名" value="admin" autocomplete="username" required>
+  <input type="password" name="password" placeholder="密码" autocomplete="current-password" autofocus required>
+  <button type="submit">登录</button>
 </form></body></html>`;
 }
 
@@ -148,7 +166,10 @@ app.get("/login", async (req, reply) => {
 
 app.post("/login", async (req, reply) => {
   const body = new URLSearchParams(typeof req.body === "string" ? req.body : "");
-  if (!safeEqual(body.get("passkey") || "", PASSKEY)) {
+  const username = (body.get("username") || "").trim();
+  const password = body.get("password") || "";
+  // 单管理员账号：用户名固定 admin，密码即 PASSKEY
+  if (username !== "admin" || !safeEqual(password, PASSKEY)) {
     reply.code(401).type("text/html; charset=utf-8");
     return loginPage(true);
   }
