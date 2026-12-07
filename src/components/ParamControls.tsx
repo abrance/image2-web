@@ -15,6 +15,7 @@ import {
   AccordionDetails,
 } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { useAppState, useAppDispatch } from "../context/AppContext";
 import { trackedObjectUrl, getDragBlob, formatBytes } from "../services/utils";
@@ -209,7 +210,241 @@ export function PromptField({ value, onChange, minRows = 3 }: PromptFieldProps) 
           ))}
         </Box>
       )}
+      <PromptBuilder value={value} onChange={onChange} />
     </Box>
+  );
+}
+
+// 点选式补全：把提示词拆成「维度 → 短语」，点一下追加、再点取消。
+// 选中状态直接从 prompt 文本推导（子串匹配），用户手改文本也不会漂移，无额外状态。
+// 维度值按厚边卡通立绘/序列帧流水线裁剪：写实类无效项（氛围等）不加。
+const DIMENSIONS: { label: string; note?: string; options: string[] }[] = [
+  {
+    label: "光线",
+    note: "立绘统一：左上 45° 主光",
+    options: ["左上 45° 主光", "均匀平光", "柔和侧光"],
+  },
+  {
+    label: "构图",
+    note: "立绘固定居中全身、3/4 侧、朝左",
+    options: ["居中全身 · 3/4 侧 · 朝左", "居中半身", "全身正面", "俯视视角", "仰视视角"],
+  },
+  {
+    label: "色调",
+    note: "写色阶与主色，不写笼统色调",
+    options: ["4–5 阶平涂", "一个高饱和主色 + 金点缀", "冷色主调", "暖色主调"],
+  },
+  {
+    label: "画质",
+    note: "别写 8k/masterpiece，会把画风拉向写实",
+    options: ["硬边平涂", "无渐变网格", "无噪点"],
+  },
+  {
+    label: "背景",
+    note: "抠图协议：纯品红 #FF00FF，交付透明 PNG",
+    options: ["纯品红背景 #FF00FF", "透明背景"],
+  },
+];
+
+// 高级规格项：默认给出推荐值，用户可改，点「插入/移除」拼进提示词。
+const ADVANCED_SPECS: { label: string; note: string; value: string }[] = [
+  {
+    label: "材质与色阶",
+    note: "厚边卡通的塑料感 = 4–5 阶平涂 + 双层边（外描边 + 内侧 1–2px 亮边），不写会出渐变网格",
+    value: "4–5 阶平涂，双层描边：外描边 + 内侧 1–2px 亮边",
+  },
+  {
+    label: "描边规格",
+    note: "颜色 #57392F（非纯黑），宽度按画布比例（160px 约 10px），闭合，转角加粗",
+    value: "描边 #57392F，宽度约画布 1/16（160px 约 10px），闭合，转角加粗",
+  },
+  {
+    label: "比例与体型",
+    note: "重甲题材不写这条必出写实英雄比例",
+    value: "chibi 2.2–2.6 头身，头占身高 38–45%，四肢香肠状，连指手套，圆头靴",
+  },
+  {
+    label: "姿态与动作语义",
+    note: "Change ONLY the pose to…；每帧必须能独立读出动作",
+    value: "Change ONLY the pose to 前冲斩 / 后仰格挡 / 倒地脱手",
+  },
+  {
+    label: "一致性锁定 (LOCK)",
+    note: "三帧不漂移的唯一手段：逐项点名 + 每帧独立 edit 立绘，不链式",
+    value: "逐项锁定：同盔同甲同武器同配色同描边；每帧独立 edit 立绘，不链式",
+  },
+  {
+    label: "负向约束 / 合规禁项",
+    note: "题材先验会往盾徽加骷髅，不写一定有",
+    value:
+      "Avoid: skull, skeleton, bones, bone armor, undead, horror, gore, blood, corpse, western knight, samurai",
+  },
+  {
+    label: "工程规格",
+    note: "画布尺寸按原图实测（boneKnight 160×159），主体占比、alpha、锚点、uuid 不改",
+    value:
+      "画布 160×159，主体占比 78–86%，二值 alpha 或软边抗锯齿，保留锚点/落地点，文件名与 uuid 不改",
+  },
+  {
+    label: "序列帧时序",
+    note: "三帧时序语义 + die 表情设计，别让模型自由发挥",
+    value: "attack 重心前压 → hurt 后仰 → die 倒地脱手；die 表情：闭眼 / 螺旋 X 眼 / 光熄灭",
+  },
+];
+
+/** 在提示词里追加/移除一段短语（整段子串匹配，支持含逗号的长句）。 */
+function togglePhrase(value: string, phrase: string): string {
+  const p = phrase.trim();
+  if (!p) return value;
+  if (value.includes(p)) {
+    return value
+      .split(p)
+      .join("")
+      .replace(/^[，,、\s]+|[，,、\s]+$/g, "")
+      .replace(/[，,、]\s*[，,、]/g, "，");
+  }
+  const base = value.trim().replace(/[，,、]$/, "");
+  return base ? `${base}，${p}` : p;
+}
+
+function DimensionRow({
+  def,
+  value,
+  onChange,
+}: { def: (typeof DIMENSIONS)[number] } & PromptFieldProps) {
+  const [custom, setCustom] = useState("");
+
+  function addCustom() {
+    if (!custom.trim()) return;
+    onChange(togglePhrase(value, custom));
+    setCustom("");
+  }
+
+  return (
+    <Box sx={{ mb: 1.25 }}>
+      <Typography variant="caption" sx={{ fontWeight: 600, display: "block" }}>
+        {def.label}
+        {def.note && (
+          <Typography
+            component="span"
+            variant="caption"
+            color="text.secondary"
+            sx={{ ml: 0.75, fontWeight: 400 }}
+          >
+            {def.note}
+          </Typography>
+        )}
+      </Typography>
+      <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", mt: 0.5 }}>
+        {def.options.map((opt) => {
+          const selected = value.includes(opt);
+          return (
+            <Chip
+              key={opt}
+              label={opt}
+              size="small"
+              clickable
+              color={selected ? "primary" : "default"}
+              variant={selected ? "filled" : "outlined"}
+              onClick={() => onChange(togglePhrase(value, opt))}
+              sx={{ height: 24, fontSize: 11 }}
+            />
+          );
+        })}
+      </Box>
+      <Box sx={{ display: "flex", gap: 0.5, mt: 0.5 }}>
+        <TextField
+          size="small"
+          fullWidth
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && addCustom()}
+          placeholder="自定义…"
+          slotProps={{ input: { sx: { height: 28, fontSize: 12 } } }}
+        />
+        <IconButton
+          size="small"
+          onClick={addCustom}
+          disabled={!custom.trim()}
+          sx={{ width: 28, height: 28 }}
+        >
+          <AddIcon sx={{ fontSize: 16 }} />
+        </IconButton>
+      </Box>
+    </Box>
+  );
+}
+
+function AdvancedRow({
+  def,
+  value,
+  onChange,
+}: { def: (typeof ADVANCED_SPECS)[number] } & PromptFieldProps) {
+  const [text, setText] = useState(def.value);
+  const inserted = !!text.trim() && value.includes(text.trim());
+
+  return (
+    <Box sx={{ mb: 1.5 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+        <Typography variant="caption" sx={{ fontWeight: 600, flex: 1 }}>
+          {def.label}
+        </Typography>
+        <Button
+          size="small"
+          variant={inserted ? "contained" : "outlined"}
+          onClick={() => onChange(togglePhrase(value, text))}
+          sx={{ minWidth: 0, px: 1, py: 0.25, fontSize: 11, textTransform: "none" }}
+        >
+          {inserted ? "移除" : "插入"}
+        </Button>
+      </Box>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.5 }}>
+        {def.note}
+      </Typography>
+      <TextField
+        multiline
+        minRows={1}
+        maxRows={4}
+        fullWidth
+        size="small"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+    </Box>
+  );
+}
+
+export function PromptBuilder({ value, onChange }: PromptFieldProps) {
+  return (
+    <>
+      <Accordion
+        disableGutters
+        sx={{ bgcolor: "transparent", boxShadow: "none", mt: 0.5, "&:before": { display: "none" } }}
+      >
+        <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 0, minHeight: 40 }}>
+          <SectionLabel>描述维度 · 点选补全</SectionLabel>
+        </AccordionSummary>
+        <AccordionDetails sx={{ px: 0, pt: 0 }}>
+          {DIMENSIONS.map((def) => (
+            <DimensionRow key={def.label} def={def} value={value} onChange={onChange} />
+          ))}
+        </AccordionDetails>
+      </Accordion>
+
+      <Accordion
+        disableGutters
+        sx={{ bgcolor: "transparent", boxShadow: "none", "&:before": { display: "none" } }}
+      >
+        <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 0, minHeight: 40 }}>
+          <SectionLabel>高级选项 · 专业规格</SectionLabel>
+        </AccordionSummary>
+        <AccordionDetails sx={{ px: 0, pt: 0 }}>
+          {ADVANCED_SPECS.map((def) => (
+            <AdvancedRow key={def.label} def={def} value={value} onChange={onChange} />
+          ))}
+        </AccordionDetails>
+      </Accordion>
+    </>
   );
 }
 

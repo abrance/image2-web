@@ -34,7 +34,7 @@ import UrlImportHelpModal from "./UrlImportHelpModal";
 import MobileInputBar from "./MobileInputBar";
 import ParamSheet from "./ParamSheet";
 
-const DRAWER_WIDTH = 360;
+const DRAWER_WIDTH = 720;
 const TAB_PATHS = ["/generate", "/gallery", "/prompts"];
 
 export default function AppLayout() {
